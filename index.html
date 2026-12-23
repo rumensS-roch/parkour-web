@@ -1,0 +1,907 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Skyline Parkour 3D FPS V2</title>
+
+<style>
+*{box-sizing:border-box}
+
+html,body{
+ margin:0;
+ width:100%;
+ height:100%;
+ overflow:hidden;
+ background:#82cfff;
+ font-family:Arial,sans-serif;
+ color:white;
+ touch-action:none;
+}
+
+canvas{
+ display:block;
+ width:100%;
+ height:100%;
+}
+
+#hud{
+ position:fixed;
+ top:12px;
+ left:12px;
+ z-index:5;
+ background:#0009;
+ padding:12px;
+ border-radius:12px;
+ font-size:14px;
+ pointer-events:none;
+}
+
+#message{
+ position:fixed;
+ top:50%;
+ left:50%;
+ transform:translate(-50%,-50%);
+ background:#000b;
+ padding:18px 25px;
+ border-radius:12px;
+ z-index:25;
+ text-align:center;
+ pointer-events:none;
+}
+
+#fullscreen{
+ position:fixed;
+ top:12px;
+ right:12px;
+ z-index:30;
+ width:auto;
+ height:43px;
+ padding:0 14px;
+ font-size:13px;
+ background:#172b48dd;
+ border-radius:10px;
+}
+
+#controls{
+ position:fixed;
+ bottom:max(18px,env(safe-area-inset-bottom));
+ left:0;
+ right:0;
+ display:flex;
+ justify-content:space-between;
+ align-items:flex-end;
+ padding:0 20px;
+ z-index:20;
+ pointer-events:none;
+}
+
+.group{
+ display:flex;
+ gap:8px;
+ pointer-events:auto;
+}
+
+button{
+ border:1px solid #ffffff66;
+ border-radius:15px;
+ background:#172b48dd;
+ color:white;
+ font-size:22px;
+ font-weight:bold;
+ touch-action:none;
+ user-select:none;
+ -webkit-user-select:none;
+}
+
+#controls button{
+ width:55px;
+ height:55px;
+ pointer-events:auto;
+}
+
+#jump{
+ width:75px!important;
+ height:75px!important;
+ background:#1678d5ee;
+ border-radius:50%;
+ font-size:27px;
+}
+
+#look{
+ position:fixed;
+ inset:0;
+ z-index:3;
+ touch-action:none;
+}
+
+@media (orientation:landscape){
+ #controls{
+  padding-left:25px;
+  padding-right:25px;
+  bottom:15px;
+ }
+ #controls button{
+  width:50px;
+  height:50px;
+ }
+ #jump{
+  width:70px!important;
+  height:70px!important;
+ }
+}
+</style>
+</head>
+
+<body>
+
+<div id="hud">
+ <b>SKYLINE PARKOUR 3D</b><br>
+ Skor: <span id="score">0</span><br>
+ Checkpoint: <span id="checkpoint">0</span><br>
+ Mode: First Person
+</div>
+
+<button id="fullscreen">⛶ FULLSCREEN</button>
+
+<div id="message">
+ <b>SKYLINE PARKOUR 3D</b><br>
+ <small>Geser layar untuk melihat sekitar</small>
+</div>
+
+<div id="look"></div>
+
+<div id="controls">
+ <div class="group">
+  <button id="left">◀</button>
+  <button id="forward">▲</button>
+  <button id="back">▼</button>
+  <button id="right">▶</button>
+ </div>
+
+ <button id="jump">↑</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+
+<script>
+window.addEventListener("load",()=>{
+
+if(typeof THREE==="undefined"){
+ document.body.innerHTML=
+ "Three.js gagal dimuat. Periksa koneksi internet.";
+ return;
+}
+
+// ========================
+// SCENE
+// ========================
+
+const scene=new THREE.Scene();
+
+scene.background=new THREE.Color(0x82cfff);
+
+scene.fog=new THREE.Fog(0x82cfff,70,250);
+
+// ========================
+// CAMERA
+// ========================
+
+const camera=new THREE.PerspectiveCamera(
+ 80,
+ window.innerWidth/window.innerHeight,
+ 0.1,
+ 1000
+);
+
+// ========================
+// RENDERER
+// ========================
+
+const renderer=new THREE.WebGLRenderer({
+ antialias:true
+});
+
+renderer.setSize(
+ window.innerWidth,
+ window.innerHeight
+);
+
+renderer.setPixelRatio(
+ Math.min(window.devicePixelRatio,1.5)
+);
+
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+
+document.body.appendChild(renderer.domElement);
+
+// ========================
+// LIGHTING
+// ========================
+
+scene.add(
+ new THREE.HemisphereLight(
+  0xffffff,
+  0x7890aa,
+  1.5
+ )
+);
+
+const sun=new THREE.DirectionalLight(
+ 0xffffff,
+  1.5
+);
+
+sun.position.set(40,80,30);
+sun.castShadow=true;
+
+scene.add(sun);
+
+// ========================
+// MATERIAL
+// ========================
+
+const materials=[
+ new THREE.MeshStandardMaterial({color:0x788da3}),
+ new THREE.MeshStandardMaterial({color:0xa5a5a5}),
+ new THREE.MeshStandardMaterial({color:0xd5d5d5}),
+ new THREE.MeshStandardMaterial({color:0x52677f}),
+ new THREE.MeshStandardMaterial({color:0x967c6a})
+];
+
+// ========================
+// CITY BUILDINGS
+// ========================
+
+function building(x,z,w,h,d,index){
+
+ const mesh=new THREE.Mesh(
+  new THREE.BoxGeometry(w,h,d),
+  materials[index%materials.length]
+ );
+
+ mesh.position.set(x,h/2,z);
+ mesh.castShadow=true;
+ mesh.receiveShadow=true;
+
+ scene.add(mesh);
+
+ const windowMat=
+ new THREE.MeshStandardMaterial({
+  color:0x77c9ed,
+  metalness:0.2,
+  roughness:0.3
+ });
+
+ for(let y=3;y<h-2;y+=4){
+
+  for(let xx=-w/2+2;xx<w/2-1;xx+=3){
+
+   const win=new THREE.Mesh(
+    new THREE.BoxGeometry(1.2,1.5,0.12),
+    windowMat
+   );
+
+   win.position.set(
+    x+xx,
+    y,
+    z-d/2-0.08
+   );
+
+   scene.add(win);
+  }
+ }
+
+ return mesh;
+}
+
+// CITY GENERATION
+
+for(let i=0;i<45;i++){
+
+ const x=(Math.random()-.5)*180;
+ const z=-Math.random()*180-15;
+
+ const w=8+Math.random()*12;
+ const d=8+Math.random()*12;
+ const h=12+Math.random()*35;
+
+ building(x,z,w,h,d,i);
+}
+
+// ========================
+// PARKOUR PLATFORMS
+// ========================
+
+const platforms=[];
+
+const platformMat=
+ new THREE.MeshStandardMaterial({
+  color:0x344d69
+ });
+
+const startMat=
+ new THREE.MeshStandardMaterial({
+  color:0x19aaff
+ });
+
+const checkpointMat=
+ new THREE.MeshStandardMaterial({
+  color:0x00ff99,
+  emissive:0x005533
+ });
+
+function makePlatform(
+ x,y,z,w,d,type="normal"
+){
+
+ const mesh=new THREE.Mesh(
+  new THREE.BoxGeometry(w,1,d),
+  type==="start"?startMat:platformMat
+ );
+
+ mesh.position.set(x,y,z);
+ mesh.receiveShadow=true;
+ mesh.castShadow=true;
+
+ scene.add(mesh);
+
+ platforms.push({
+  x,y,z,w,d,type
+ });
+
+ return mesh;
+}
+
+makePlatform(0,20,0,14,14,"start");
+
+const course=[
+ [0,21,-15,9,9],
+ [8,23,-28,8,8],
+ [16,25,-41,8,8],
+ [7,27,-54,8,8],
+ [-5,29,-67,8,8],
+ [-15,31,-80,9,9],
+ [-5,33,-94,8,8],
+ [8,35,-108,9,9],
+ [18,37,-122,10,10],
+ [5,39,-137,12,12]
+];
+
+course.forEach(p=>{
+ makePlatform(...p);
+});
+
+// ========================
+// CHECKPOINTS
+// ========================
+
+const checkpoints=[];
+
+course.forEach((p,i)=>{
+
+ if(i===2||i===5||i===8){
+
+  const ring=new THREE.Mesh(
+   new THREE.TorusGeometry(2,0.25,10,30),
+   checkpointMat
+  );
+
+  ring.position.set(
+   p[0],
+   p[1]+3,
+   p[2]
+  );
+
+  scene.add(ring);
+
+  checkpoints.push({
+   mesh:ring,
+   index:i+1,
+   x:p[0],
+   y:p[1],
+   z:p[2]
+  });
+ }
+});
+
+// ========================
+// CLOUDS BELOW CITY
+// ========================
+
+const cloudMat=
+ new THREE.MeshStandardMaterial({
+  color:0xffffff,
+  transparent:true,
+  opacity:0.85
+ });
+
+for(let i=0;i<100;i++){
+
+ const cloud=new THREE.Group();
+
+ const x=(Math.random()-.5)*250;
+ const y=-8+Math.random()*5;
+ const z=-Math.random()*220;
+
+ for(let j=0;j<5;j++){
+
+  const puff=new THREE.Mesh(
+   new THREE.SphereGeometry(
+    3+Math.random()*3,
+    10,
+    8
+   ),
+   cloudMat
+  );
+
+  puff.position.set(
+   (Math.random()-.5)*9,
+   Math.random()*2,
+   (Math.random()-.5)*7
+  );
+
+  cloud.add(puff);
+ }
+
+ cloud.position.set(x,y,z);
+ scene.add(cloud);
+}
+
+// ========================
+// PLAYER DATA
+// ========================
+
+let pos=new THREE.Vector3(0,21,0);
+
+let velocity=new THREE.Vector3();
+
+let yaw=0;
+let pitch=0;
+
+let grounded=false;
+
+let score=0;
+let checkpoint=0;
+
+let lastCheckpoint=
+ new THREE.Vector3(0,21,0);
+
+// ========================
+// INPUT
+// ========================
+
+const keys={
+ forward:false,
+ back:false,
+ left:false,
+ right:false
+};
+
+let jumpQueued=false;
+
+// BUTTON CONTROLS
+
+function bindButton(id,key){
+
+ const el=document.getElementById(id);
+
+ el.addEventListener("pointerdown",e=>{
+
+  e.preventDefault();
+
+  keys[key]=true;
+
+  try{
+   el.setPointerCapture(e.pointerId);
+  }catch(err){}
+
+ });
+
+ el.addEventListener("pointerup",e=>{
+  e.preventDefault();
+  keys[key]=false;
+ });
+
+ el.addEventListener("pointercancel",()=>{
+  keys[key]=false;
+ });
+
+}
+
+bindButton("forward","forward");
+bindButton("back","back");
+bindButton("left","left");
+bindButton("right","right");
+
+// JUMP BUTTON FIX
+
+const jumpButton=
+ document.getElementById("jump");
+
+jumpButton.addEventListener("pointerdown",e=>{
+
+ e.preventDefault();
+
+ jumpQueued=true;
+
+ try{
+  jumpButton.setPointerCapture(e.pointerId);
+ }catch(err){}
+
+});
+
+jumpButton.addEventListener("pointerup",e=>{
+ e.preventDefault();
+});
+
+jumpButton.addEventListener("pointercancel",()=>{});
+
+// ========================
+// KEYBOARD
+// ========================
+
+window.addEventListener("keydown",e=>{
+
+ if(e.code==="KeyW"||e.code==="ArrowUp"){
+  keys.forward=true;
+ }
+
+ if(e.code==="KeyS"||e.code==="ArrowDown"){
+  keys.back=true;
+ }
+
+ if(e.code==="KeyA"||e.code==="ArrowLeft"){
+  keys.left=true;
+ }
+
+ if(e.code==="KeyD"||e.code==="ArrowRight"){
+  keys.right=true;
+ }
+
+ if(e.code==="Space"&&!e.repeat){
+  jumpQueued=true;
+ }
+
+});
+
+window.addEventListener("keyup",e=>{
+
+ if(e.code==="KeyW"||e.code==="ArrowUp"){
+  keys.forward=false;
+ }
+
+ if(e.code==="KeyS"||e.code==="ArrowDown"){
+  keys.back=false;
+ }
+
+ if(e.code==="KeyA"||e.code==="ArrowLeft"){
+  keys.left=false;
+ }
+
+ if(e.code==="KeyD"||e.code==="ArrowRight"){
+  keys.right=false;
+ }
+
+});
+
+// ========================
+// CAMERA TOUCH LOOK
+// ========================
+
+let dragging=false;
+let lastX=0;
+let lastY=0;
+
+const look=document.getElementById("look");
+
+look.addEventListener("pointerdown",e=>{
+
+ dragging=true;
+
+ lastX=e.clientX;
+ lastY=e.clientY;
+
+});
+
+window.addEventListener("pointerup",()=>{
+ dragging=false;
+});
+
+look.addEventListener("pointermove",e=>{
+
+ if(!dragging)return;
+
+ const dx=e.clientX-lastX;
+ const dy=e.clientY-lastY;
+
+ lastX=e.clientX;
+ lastY=e.clientY;
+
+ yaw-=dx*0.004;
+
+ pitch-=dy*0.003;
+
+ pitch=Math.max(
+  -1.1,
+  Math.min(1.1,pitch)
+ );
+
+});
+
+// ========================
+// MOVEMENT
+// ========================
+
+function update(dt){
+
+ const speed=13;
+
+ const move=new THREE.Vector3();
+
+ const forward=new THREE.Vector3(
+  Math.sin(yaw),
+  0,
+  Math.cos(yaw)
+ );
+
+ const right=new THREE.Vector3(
+  Math.cos(yaw),
+  0,
+  -Math.sin(yaw)
+ );
+
+ if(keys.forward)move.add(forward);
+ if(keys.back)move.sub(forward);
+ if(keys.right)move.add(right);
+ if(keys.left)move.sub(right);
+
+ if(move.length()>0){
+  move.normalize();
+ }
+
+ pos.x+=move.x*speed*dt;
+ pos.z+=move.z*speed*dt;
+
+ // JUMP
+
+ if(jumpQueued&&grounded){
+
+  velocity.y=12;
+
+  grounded=false;
+ }
+
+ jumpQueued=false;
+
+ // GRAVITY
+
+ velocity.y-=25*dt;
+
+ pos.y+=velocity.y*dt;
+
+ // PLATFORM COLLISION
+
+ grounded=false;
+
+ for(const p of platforms){
+
+  const inside=
+   Math.abs(pos.x-p.x)<p.w/2-0.5 &&
+   Math.abs(pos.z-p.z)<p.d/2-0.5;
+
+  const top=p.y+0.5;
+
+  if(
+   inside &&
+   velocity.y<=0 &&
+   pos.y<=top+0.3 &&
+   pos.y>=top-1.5
+  ){
+
+   pos.y=top;
+   velocity.y=0;
+   grounded=true;
+  }
+ }
+
+ // CHECKPOINT
+
+ checkpoints.forEach(c=>{
+
+  if(
+   Math.abs(pos.x-c.x)<4 &&
+   Math.abs(pos.z-c.z)<4
+  ){
+
+   if(c.index>checkpoint){
+
+    checkpoint=c.index;
+
+    lastCheckpoint.set(
+     c.x,
+     c.y+0.5,
+     c.z
+    );
+
+    document.getElementById(
+     "checkpoint"
+    ).textContent=checkpoint;
+   }
+  }
+ });
+
+ // FALL RESET
+
+ if(pos.y<-15){
+
+  pos.copy(lastCheckpoint);
+
+  velocity.set(0,0,0);
+ }
+
+ // SCORE
+
+ score=Math.max(
+  score,
+  Math.floor(Math.max(0,-pos.z))
+ );
+
+ document.getElementById(
+  "score"
+ ).textContent=score;
+
+ // FIRST PERSON CAMERA
+
+ const eyePosition=new THREE.Vector3(
+  pos.x,
+  pos.y+1.8,
+  pos.z
+ );
+
+ const direction=new THREE.Vector3(
+  Math.sin(yaw)*Math.cos(pitch),
+  Math.sin(pitch),
+  Math.cos(yaw)*Math.cos(pitch)
+ );
+
+ camera.position.copy(eyePosition);
+
+ camera.lookAt(
+  eyePosition.clone().add(
+   direction.multiplyScalar(12)
+  )
+ );
+
+}
+
+// ========================
+// FULLSCREEN + LANDSCAPE
+// ========================
+
+const fullscreenButton=
+ document.getElementById("fullscreen");
+
+fullscreenButton.addEventListener("click",async()=>{
+
+ try{
+
+  if(!document.fullscreenElement){
+
+   await document.documentElement.requestFullscreen();
+
+   if(
+    screen.orientation &&
+    screen.orientation.lock
+   ){
+
+    try{
+     await screen.orientation.lock("landscape");
+    }catch(err){
+     console.log("Putar HP secara manual.");
+    }
+   }
+
+   fullscreenButton.textContent="✕ EXIT";
+
+  }else{
+
+   await document.exitFullscreen();
+
+   if(
+    screen.orientation &&
+    screen.orientation.unlock
+   ){
+    screen.orientation.unlock();
+   }
+
+   fullscreenButton.textContent="⛶ FULLSCREEN";
+  }
+
+ }catch(error){
+
+  console.log("Fullscreen tidak didukung:",error);
+
+ }
+
+});
+
+// UPDATE BUTTON LABEL
+
+document.addEventListener("fullscreenchange",()=>{
+
+ fullscreenButton.textContent=
+ document.fullscreenElement?
+ "✕ EXIT":
+ "⛶ FULLSCREEN";
+
+});
+
+// ========================
+// START MESSAGE
+// ========================
+
+setTimeout(()=>{
+
+ document.getElementById(
+  "message"
+ ).style.display="none";
+
+},3000);
+
+// ========================
+// GAME LOOP
+// ========================
+
+let last=performance.now();
+
+function animate(now){
+
+ requestAnimationFrame(animate);
+
+ const dt=Math.min(
+  (now-last)/1000,
+  0.04
+ );
+
+ last=now;
+
+ update(dt);
+
+ renderer.render(scene,camera);
+
+}
+
+animate(performance.now());
+
+// ========================
+// RESIZE
+// ========================
+
+function resizeGame(){
+
+ camera.aspect=
+ window.innerWidth/window.innerHeight;
+
+ camera.updateProjectionMatrix();
+
+ renderer.setSize(
+  window.innerWidth,
+  window.innerHeight
+ );
+
+}
+
+window.addEventListener("resize",resizeGame);
+
+window.addEventListener("orientationchange",()=>{
+ setTimeout(resizeGame,200);
+});
+
+});
+</script>
+
+</body>
+</html>
